@@ -68,6 +68,7 @@ export const sendContactEmails = async ({ name, email, message }) => {
     text: `Hola ${name},\n\nRecibimos tu consulta y te responderemos a la brevedad.\n\nTu mensaje:\n${message}\n\n${RESTAURANT_NAME}`,
   });
 
+  
   // 2. Aviso al restaurante con los datos de la consulta
   wait(PAUSE_MS)
     .then(() =>
@@ -137,4 +138,20 @@ export const sendReservationCancelledEmails = async ({ user, reservation }) => {
       })
     )
     .catch((err) => console.error("No se pudo avisar la cancelación al restaurante:", err.message));
+};
+
+// El restaurante cancela una reserva: aviso al cliente con disculpas
+export const sendReservationCancelledByRestaurantEmail = async ({ user, reservation }) => {
+  const when = formatDate(reservation.date);
+
+  await send({
+    to: user.email,
+    subject: `Tuvimos que cancelar tu reserva (${when})`,
+    text:
+      `Hola ${user.name},\n\n` +
+      `Lamentablemente tuvimos que cancelar tu reserva del ${when} (${reservation.people} personas). ` +
+      `Pedimos disculpas por el inconveniente.\n\n` +
+      `Puedes hacer una nueva reserva cuando quieras desde la aplicación, o escribirnos por el formulario de contacto.\n\n` +
+      `${RESTAURANT_NAME}`,
+  });
 };

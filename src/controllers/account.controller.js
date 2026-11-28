@@ -18,7 +18,7 @@ export const updateName = async (req, res) => {
   const user = await User.findByIdAndUpdate(
     req.user._id,
     { name: req.body.name },
-    { new: true, runValidators: true }
+    { returnDocument: "after", runValidators: true }
   );
   res.json({ message: "Nombre actualizado", user: accountData(user) });
 };
