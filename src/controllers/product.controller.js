@@ -73,7 +73,7 @@ export const createProduct = async (req, res) => {
 
 export const updateProduct = async (req, res) => {
   const product = await Product.findByIdAndUpdate(req.params.id, pickFields(req.body), {
-    new: true,           // devolver el producto ya actualizado
+    returnDocument: "after", // devolver el producto ya actualizado
     runValidators: true, // aplicar las reglas del modelo también al actualizar
   });
   if (!product) return res.status(404).json({ message: "Producto no encontrado" });
@@ -85,7 +85,7 @@ export const setAvailability = async (req, res) => {
   const product = await Product.findByIdAndUpdate(
     req.params.id,
     { available: req.body.available },
-    { new: true }
+    { returnDocument: "after" }
   );
   if (!product) return res.status(404).json({ message: "Producto no encontrado" });
 

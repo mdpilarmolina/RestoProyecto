@@ -79,3 +79,18 @@ export const revertOrderStats = async (order) => {
     ),
   ]);
 };
+
+// Para el check-in de una reserva: separa los platos que siguen disponibles de los que ya no.
+// Se respetan los precios guardados al reservar (el cliente ya los vio).
+export const splitAvailableItems = async (items) => {
+  const products = await Product.find({ _id: { $in: items.map((i) => i.product) } }).select("available");
+  const availableIds = new Set(products.filter((p) => p.available).map((p) => String(p._id)));
+
+  const available = items.filter((i) => availableIds.has(String(i.product)));
+  const unavailable = items
+    .filter((i) => !availableIds.has(String(i.product)))
+    .map((i) => ({ id: i.product, name: i.name }));
+  const total = Math.round(available.reduce((sum, i) => sum + i.price * i.quantity, 0) * 100) / 100;
+
+  return { available, unavailable, total };
+};

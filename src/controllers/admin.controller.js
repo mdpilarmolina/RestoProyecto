@@ -3,6 +3,8 @@ import Product from "../models/Product.js";
 import User from "../models/User.js";
 import Reservation from "../models/Reservation.js";
 import { revertOrderStats } from "../utils/orderHelpers.js";
+import { expireOldReservations } from "../utils/reservationHelpers.js";
+import { sendReservationCancelledByRestaurantEmail } from "../utils/mailer.js";
 import { escapeRegex } from "../utils/text.js";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -103,7 +105,7 @@ export const listOrders = async (req, res) => {
 // El administrador cierra un pedido: "Entregado" o "Cancelado" (solo desde "Pedido realizado")
 export const setOrderStatus = async (req, res) => {
   // Una sola operación atómica: si dos personas lo intentan a la vez, solo una lo logra
-    const order = await Order.findOneAndUpdate(
+  const order = await Order.findOneAndUpdate(
     { _id: req.params.id, status: "Pedido realizado" },
     { status: req.body.status, closedAt: new Date() },
     { returnDocument: "after" }
@@ -159,6 +161,14 @@ export const setClientActive = async (req, res) => {
   user.active = req.body.active;
   await user.save();
 
+  // Si se da de baja, sus reservas futuras se cancelan para no ocupar lugar
+  if (!user.active) {
+    await Reservation.updateMany(
+      { user: user._id, status: "confirmada", date: { $gte: new Date() } },
+      { status: "cancelada" }
+    );
+  }
+
   res.json({
     message: user.active ? "Cliente reactivado" : "Cliente dado de baja",
     client: user,
@@ -167,6 +177,7 @@ export const setClientActive = async (req, res) => {
 
 // Reservas: ?date=2026-11-20 muestra las de ese día (hora de Argentina)
 export const listReservations = async (req, res) => {
+  await expireOldReservations(); // las que nadie usó pasan a "no asistió"
   const { page, limit, skip } = getPagination(req.query);
   const filter = {};
 
@@ -184,7 +195,7 @@ export const listReservations = async (req, res) => {
 };
 
 export const setReservationStatus = async (req, res) => {
-  const reservation = await Reservation.findById(req.params.id);
+  const reservation = await Reservation.findById(req.params.id).populate("user", "name email");
   if (!reservation) return res.status(404).json({ message: "Reserva no encontrada" });
 
   if (reservation.status !== "confirmada") {
@@ -193,5 +204,13 @@ export const setReservationStatus = async (req, res) => {
 
   reservation.status = req.body.status;
   await reservation.save();
+
+  // Si la cancela el restaurante, se avisa al cliente (el mail es un extra: si falla, igual se cancela)
+  if (reservation.status === "cancelada") {
+    sendReservationCancelledByRestaurantEmail({ user: reservation.user, reservation }).catch((err) =>
+      console.warn("No se pudo avisar la cancelación al cliente:", err.message)
+    );
+  }
+
   res.json({ message: "Reserva actualizada", reservation });
 };

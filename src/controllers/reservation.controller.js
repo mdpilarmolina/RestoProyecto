@@ -1,6 +1,7 @@
 import Reservation from "../models/Reservation.js";
 import { RESERVATION as R } from "../config/reservation.js";
-import { buildItems, saveOrder } from "../utils/orderHelpers.js";
+import { buildItems, saveOrder, splitAvailableItems } from "../utils/orderHelpers.js";
+import { expireOldReservations } from "../utils/reservationHelpers.js";
 import {
   sendReservationEmails,
   sendReservationCancelledEmails,
@@ -182,6 +183,7 @@ export const createReservation = async (req, res) => {
 };
 
 export const listMyReservations = async (req, res) => {
+  await expireOldReservations(); // las que nadie usó pasan a "no asistió"
   const reservations = await Reservation.find({ user: req.user._id }).sort({ date: -1 });
   res.json({ reservations });
 };
@@ -222,25 +224,38 @@ export const checkinReservation = async (req, res) => {
     return res.status(409).json({ message: "Todavía no es horario de tu reserva, o ya pasó" });
   }
 
+  // Si eligió platos, se revisa que sigan disponibles: los que ya no, se sacan del pedido
   let order = null;
+  let unavailableItems = [];
   if (reservation.items.length > 0) {
-    order = await saveOrder({
-      userId: req.user._id,
-      table: req.body.table,
-      orderItems: reservation.items,
-      total: reservation.total,
-    });
-    reservation.order = order._id;
+    const { available, unavailable, total } = await splitAvailableItems(
+      reservation.items.map((i) => i.toObject())
+    );
+    unavailableItems = unavailable;
+
+    if (available.length > 0) {
+      order = await saveOrder({
+        userId: req.user._id,
+        table: req.body.table,
+        orderItems: available,
+        total,
+        notes: reservation.notes?.slice(0, 200), // el pedido admite 200 caracteres
+      });
+      reservation.order = order._id;
+    }
   }
 
   reservation.status = "completada";
   await reservation.save();
 
-  res.json({
-    message: order
-      ? "Bienvenido/a. Tu pedido ya fue enviado"
-      : "Bienvenido/a. Ya puedes hacer tu pedido",
-    reservation,
-    order,
-  });
+  let message = "Bienvenido/a. Ya puedes hacer tu pedido";
+  if (order && unavailableItems.length === 0) message = "Bienvenido/a. Tu pedido ya fue enviado";
+  if (order && unavailableItems.length > 0) {
+    message = "Bienvenido/a. Tu pedido fue enviado, pero algunos platos ya no están disponibles";
+  }
+  if (!order && unavailableItems.length > 0) {
+    message = "Bienvenido/a. Los platos que elegiste ya no están disponibles: puedes pedir otros";
+  }
+
+  res.json({ message, reservation, order, unavailableItems });
 };
